@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hand Tracking with Gestures</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1646424915/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils@0.3.1646424915/drawing_utils.js"></script>
+</head>
+<body>
+    <h1>Hand Tracking with Gestures</h1>
+    <p>Tunjukkan tangan ke kamera. Gesture akan dideteksi dan diumumkan.</p>
+    <div>
+        <video id="video" width="640" height="480" autoplay></video>
+        <canvas id="canvas" width="640" height="480"></canvas>
+    </div>
+    <p id="status">Status: Menunggu deteksi...</p>
+
+    <script>
+        const videoElement = document.getElementById('video');
+        const canvasElement = document.getElementById('canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const statusElement = document.getElementById('status');
+
+        let lastGesture = null; // Untuk menghindari pengulangan suara
+
+        // Fungsi untuk text-to-speech
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // Fungsi untuk mendeteksi gesture berdasarkan landmark tangan
+        function detectGesture(landmarks) {
+            // Landmark indices: 4=thumb tip, 8=index, 12=middle, 16=ring, 20=pinky
+            const thumb = landmarks[4].y < landmarks[3].y; // Thumb up if tip above joint
+            const index = landmarks[8].y < landmarks[6].y;
+            const middle = landmarks[12].y < landmarks[10].y;
+            const ring = landmarks[16].y < landmarks[14].y;
+            const pinky = landmarks[20].y < landmarks[18].y;
+
+            const fingers = [thumb, index, middle, ring, pinky].filter(Boolean).length;
+
+            let gesture = null;
+            if (fingers === 5) gesture = "Hallo";
+            else if (fingers === 2 && index && middle) gesture = "Pace";
+            else if (fingers === 1 && thumb) gesture = "Okey";
+            else if (fingers === 0) gesture = "Tinju";
+            else if (fingers === 3 && index && middle && ring) gesture = "Tiga";
+            else if (fingers === 4 && index && middle && ring && pinky) gesture = "Empat";
+
+            if (gesture && gesture !== lastGesture) {
+                lastGesture = gesture;
+                statusElement.textContent = `Gesture: ${gesture}`;
+                speak(gesture);
+            }
+        }
+
+        // Setup MediaPipe Hands
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1646424915/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults((results) => {
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                for (const landmarks of results.multiHandLandmarks) {
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#00FF00', lineWidth: 5});
+                    drawLandmarks(canvasCtx, landmarks, {color: '#FF0000', lineWidth: 2});
+
+                    detectGesture(landmarks);
+                }
+            }
+            canvasCtx.restore();
+        });
+
+        // Akses kamera
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 640,
+            height: 480
+        });
+
+        camera.start();
+    </script>
+</body>
+</html>
